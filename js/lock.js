@@ -5,7 +5,7 @@ import { state } from "./data.js";
 
 export const LOCKABLE = {
   health: { label: "Riwayat Kesehatan", icon: "🩺", routes: ["health"], tables: ["health_profiles", "health_metrics", "health_records"] },
-  assets: { label: "Aset & Dokumen", icon: "🏍️", routes: ["assets", "documents"], tables: ["assets", "documents"] },
+  assets: { label: "Aset & Dokumen", icon: "🏍️", routes: ["assets", "documents"], tables: ["assets", "documents", "asset_services"] },
 };
 const ITER = 120000;
 const TIMEOUTS = [[1, "1 menit"], [5, "5 menit"], [15, "15 menit"], [60, "1 jam"]];
@@ -102,6 +102,23 @@ export function renderLockScreen(root, key, { logout, onUnlock }) {
 const pinInput = (label) => h("input", { type: "password", inputmode: "numeric", pattern: "[0-9]*", maxlength: 6, autocomplete: "off", "aria-label": label, placeholder: label });
 const again = () => document.dispatchEvent(new CustomEvent("rt:rerender"));
 
+// Minta PIN sebelum tindakan yang membuka atau melemahkan perlindungan. Hasil: true bila PIN benar.
+export function requirePin(title, message) {
+  return new Promise((resolve) => {
+    const input = pinInput("PIN saat ini");
+    let done = false, close = () => {};
+    const finish = (v) => { if (!done) { done = true; resolve(v); } };
+    close = modal(title, h("form", { novalidate: true, onsubmit: async (e) => {
+      e.preventDefault();
+      const r = await verifyPin(input.value);
+      if (r.ok) { finish(true); close(); return; }
+      input.value = "";
+      toast(r.wait ? `Terlalu banyak percobaan. Coba lagi dalam ${r.wait} detik.` : "PIN salah.", "err");
+    } }, message ? h("p", { class: "hint", style: { marginBottom: ".8rem" } }, message) : null,
+      h("div", { class: "field" }, input), h("div", { class: "foot" }, h("button", { class: "btn yellow", type: "submit" }, "Lanjutkan"))), { onClose: () => finish(false) });
+  });
+}
+
 export function lockSettings() {
   const set = hasPin(), cfg = getCfg();
   if (!set) {
@@ -129,9 +146,21 @@ export function lockSettings() {
   return h("section", { class: "box card" }, h("h3", null, "🔒 Kunci PIN ", h("span", { class: "chip green" }, "Aktif")),
     h("div", { class: "note" }, "Menu yang dikunci (PIN diminta saat dibuka):"),
     ...Object.entries(LOCKABLE).map(([k, v]) => h("label", { style: { display: "flex", gap: ".6rem", alignItems: "center", flexDirection: "row", fontWeight: 600 } },
-      h("input", { type: "checkbox", checked: cfg.protect[k], onchange: (e) => { saveCfg({ protect: { [k]: e.target.checked } }); again(); } }), `${v.icon} ${v.label}`)),
+      h("input", { type: "checkbox", checked: cfg.protect[k], onchange: async (e) => {
+        const box = e.target;
+        if (box.checked) { saveCfg({ protect: { [k]: true } }); again(); return; }
+        box.checked = true; // tetap terlindungi sampai PIN benar
+        if (!(await requirePin("Matikan perlindungan", `Masukkan PIN untuk membuka kunci ${v.label}.`))) return;
+        saveCfg({ protect: { [k]: false } }); box.checked = false; again();
+      } }), `${v.icon} ${v.label}`)),
     h("div", { class: "field" }, h("label", null, "Kunci kembali otomatis setelah tidak dipakai"),
-      h("select", { "aria-label": "Waktu kunci otomatis", onchange: (e) => saveCfg({ timeout: Number(e.target.value) }) }, TIMEOUTS.map(([m, l]) => h("option", { value: m, selected: m === cfg.timeout }, l)))),
+      h("select", { "aria-label": "Waktu kunci otomatis", onchange: async (e) => {
+        const sel = e.target, next = Number(sel.value), cur = getCfg().timeout;
+        if (next <= cur) return saveCfg({ timeout: next });
+        sel.value = String(cur);
+        if (!(await requirePin("Perpanjang waktu buka", "Masukkan PIN untuk memperpanjang waktu sebelum terkunci."))) return;
+        saveCfg({ timeout: next }); sel.value = String(next); again();
+      } }, TIMEOUTS.map(([m, l]) => h("option", { value: m, selected: m === cfg.timeout }, l)))),
     h("div", { class: "sos" },
       h("button", { class: "btn white", type: "button", onclick: () => { lockNow(); toast("Terkunci 🔒"); again(); } }, "🔒 Kunci sekarang"),
       h("button", { class: "btn white", type: "button", onclick: () => pinForm("Ubah PIN", true, true, (o, n) => setPin(n, o)) }, "Ubah PIN"),

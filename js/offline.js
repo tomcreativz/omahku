@@ -33,4 +33,7 @@ export function isNetworkError(e) {
   return e.name === "TypeError" || /failed to fetch|networkerror|network request failed|load failed|internet connection/i.test(msg);
 }
 
+// Gangguan SEMENTARA (jaringan putus, server sibuk/galat, terlalu banyak permintaan): aman dicoba lagi nanti.
+export const isTemporaryError = (e) => isNetworkError(e) || (!!e && (e.code === 408 || e.code === 429 || e.code >= 500));
+
 export const OFFLINE_MESSAGE = "Tidak ada koneksi internet. Fitur ini membutuhkan internet.";

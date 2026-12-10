@@ -1,7 +1,7 @@
 import { CONFIG } from "./config.js";
 import { h, $, toast } from "./ui.js";
-import { configured, state, onChange, loadHousehold, loadAll, subscribe, unsubscribe, meMember, fetchUser, signIn, signUp, signOut, sendRecovery, completeRecovery, setPassword, acceptInvite, createHousehold, syncMyProfile, loadMembers, loadOutbox, restoreOffline, clearOffline, flushOutbox, pendingCount } from "./data.js";
-import { isNetworkError } from "./offline.js";
+import { configured, state, onChange, loadHousehold, loadAll, subscribe, unsubscribe, meMember, fetchUser, signIn, signUp, signOut, sendRecovery, completeRecovery, setPassword, acceptInvite, createHousehold, syncMyProfile, loadMembers, loadOutbox, restoreOffline, clearOffline, flushOutbox, pendingCount, rememberHousehold } from "./data.js";
+import { isTemporaryError } from "./offline.js";
 import { forgetAI } from "./ai.js";
 import { MODULES, modByKey, renderModule } from "./modules.js";
 import { renderDashboard, renderSettings, renderMore } from "./pages.js";
@@ -28,16 +28,22 @@ document.body.append(offlineBar);
 updateBar();
 onChange((what) => { if (what === "outbox") updateBar(); });
 
-// Koneksi kembali: kirim perubahan yang tertunda, ambil data terbaru, sambungkan realtime lagi.
-addEventListener("online", async () => {
-  updateBar();
-  if (!state.household) return;
-  try { await flushOutbox(); await loadAll(); await loadMembers(); subscribe(); syncMyProfile().catch(() => {}); }
+// Kirim perubahan yang tertunda, ambil data terbaru, sambungkan realtime lagi. Dipakai saat koneksi kembali, atau setelah
+// aplikasi sempat jatuh ke mode offline (mis. sinyal lemah, sehingga peramban tidak pernah memunculkan event "online").
+let stale = false, resyncing = false;
+async function resync() {
+  if (resyncing || !state.household || !navigator.onLine) return;
+  resyncing = true;
+  try { await flushOutbox(); await loadAll(); await loadMembers(); subscribe(); stale = false; syncMyProfile().catch(() => {}); }
   catch (e) {
-    if (e?.code === 401) { toast(friendly(e), "err"); unsubscribe(); state.user = null; state.household = null; state.loaded = false; enter(); }
+    stale = true;
+    if (e?.code === 401) { stale = false; toast(friendly(e), "err"); unsubscribe(); state.user = null; state.household = null; state.loaded = false; enter(); }
   }
-  updateBar();
-});
+  finally { resyncing = false; updateBar(); }
+}
+addEventListener("online", () => { updateBar(); resync(); });
+setInterval(() => { if (stale) resync(); }, 30000);
+document.addEventListener("visibilitychange", () => { if (stale && document.visibilityState === "visible") resync(); });
 addEventListener("offline", updateBar);
 document.addEventListener("rt:sync", (e) => {
   const { sent = 0, failed = 0 } = e.detail || {};
@@ -274,10 +280,10 @@ export function enter() {
       splash();
       await loadOutbox();
       if (!(await loadHousehold())) return showOnboarding();
-      await loadAll(); subscribe(); showApp(); syncMyProfile().catch((e) => console.warn("Profil anggota belum tersimpan", e));
+      await loadAll(); subscribe(); stale = false; showApp(); syncMyProfile().catch((e) => console.warn("Profil anggota belum tersimpan", e));
     } catch (e) {
       // Tidak ada internet: buka salinan data terakhir yang tersimpan di perangkat
-      if (isNetworkError(e) && (await restoreOffline())) { showApp(); toast("Mode offline: menampilkan data tersimpan di perangkat.", "ok"); updateBar(); return; }
+      if (isTemporaryError(e) && (await restoreOffline())) { stale = true; showApp(); toast("Mode offline: menampilkan data tersimpan di perangkat.", "ok"); updateBar(); return; }
       showFatal(e);
     }
     finally { entering = null; }
@@ -305,11 +311,15 @@ setInterval(() => {
 }, 5000);
 
 async function logout() {
-  if (pendingCount() && navigator.onLine) await flushOutbox().catch(() => {});
+  // Sesi harus benar-benar ditutup di server. Bila tidak, aplikasi akan masuk lagi tanpa password padahal PIN sudah terhapus.
+  if (!navigator.onLine) return toast("Untuk keluar, sambungkan internet dulu.", "err");
+  if (pendingCount()) await flushOutbox().catch(() => {});
   if (pendingCount() && !confirm(`Ada ${pendingCount()} perubahan offline yang belum terkirim. Jika keluar sekarang, perubahan itu hilang. Tetap keluar?`)) return;
   const uid = state.user?.id;
+  try { await signOut(); }
+  catch (e) { console.error(e); return toast("Belum bisa keluar karena server tidak terjangkau. Coba lagi.", "err"); }
   clearPin(uid);
-  unsubscribe(); await signOut();
+  unsubscribe();
   forgetAI(uid); // sisa key pribadi dari versi lama (bila ada) ikut dibersihkan dari perangkat
   state.user = null; state.household = null; state.loaded = false; state.members = []; state.pending = [];
   await clearOffline(); updateBar();
@@ -330,6 +340,7 @@ async function handleInvite(p) {
     catch (e) { if (e?.type !== "membership_already_confirmed") throw e; }
     cleanUrl();
     state.user = await fetchUser();
+    await rememberHousehold(p.teamId).catch(() => {}); // langsung tampilkan rumah yang mengundang
     if (state.user && !state.user.hasPassword) {
       return showPasswordForm({
         title: "Selamat datang di rumah baru! 🏠", text: "Buat password agar Anda bisa masuk lagi nanti.", button: "Simpan & masuk",

@@ -31,7 +31,14 @@ const pad = (n) => String(n).padStart(2, "0");
 export const iso = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 export const today = () => iso(new Date());
 export const addDays = (s, n) => { const d = new Date(s + "T00:00:00"); d.setDate(d.getDate() + n); return iso(d); };
-export const addMonths = (s, n) => { const d = new Date(s + "T00:00:00"); d.setMonth(d.getMonth() + n); return iso(d); };
+export const daysInMonth = (s) => new Date(Number(s.slice(0, 4)), Number(s.slice(5, 7)), 0).getDate();
+// Tambah bulan tanpa melompati bulan (31 Jan + 1 = 28/29 Feb). `day` = tanggal acuan, default tanggal asal.
+export const addMonths = (s, n, day) => {
+  const d = new Date(s + "T00:00:00"), want = day || d.getDate();
+  d.setDate(1); d.setMonth(d.getMonth() + n);
+  d.setDate(Math.min(want, daysInMonth(iso(d))));
+  return iso(d);
+};
 export const daysBetween = (a, b) => Math.round((new Date(b + "T00:00:00") - new Date(a + "T00:00:00")) / 864e5);
 export const fmtDate = (s) => !s ? "" : new Date(s + "T00:00:00").toLocaleDateString("id-ID", { weekday: "short", day: "numeric", month: "short", year: "numeric" });
 export const fmtShort = (s) => !s ? "" : new Date(s + "T00:00:00").toLocaleDateString("id-ID", { day: "numeric", month: "short" });

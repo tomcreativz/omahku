@@ -1,5 +1,5 @@
 // Definisi modul + tampilan daftar generik.
-import { h, chip, copyText, modal, confirmBox, toast, emptyState, today, addDays, addMonths, daysBetween, fmtDate, fmtShort, hhmm, relDay, waNumber } from "./ui.js";
+import { h, chip, copyText, modal, confirmBox, toast, emptyState, today, addDays, addMonths, daysInMonth, daysBetween, fmtDate, fmtShort, hhmm, relDay, waNumber } from "./ui.js";
 import { state, meMember, memberName, insertRow, insertMany, updateRow, deleteRow, deleteMany } from "./data.js";
 import { openAIAdvisor, completeRecipe, openWeeklyPlanner } from "./ai.js";
 import { healthView } from "./health.js";
@@ -7,6 +7,7 @@ import { openStockIn, openCook, undoCook, openSuggest, shoppingSuggestions } fro
 import { availability, candidates, qtyText, STOCK_CATS } from "./kitchen.js";
 import { assetModule, serviceTools, serviceAssets } from "./assets.js";
 import { documentModule, docTabs } from "./documents.js";
+import { isLocked } from "./lock.js";
 import { CATS, CAT_ICON, TYPES, CONDITIONS, STATUS, RELEASE, IDLE_DAYS, isGone, isIdle, idleDays, idleText, summarize, piecesOf, idleList } from "./clothes.js";
 
 export async function run(fn, okMsg) {
@@ -58,8 +59,13 @@ function memberOptions() {
   return [["", "— Belum ditentukan —"], ...state.members.map((m) => [m.user_id, `${m.display_name} (${m.role_name})`]), ["both", "Berdua"]];
 }
 
+// Hanya kolom yang benar-benar diubah di formulir yang dikirim, agar perubahan anggota lain di kolom lain tidak tertimpa.
+const blank = (v) => (v === undefined || v === "" ? null : v);
+const changedOnly = (row, out) => Object.fromEntries(Object.entries(out).filter(([k, v]) => JSON.stringify(blank(v)) !== JSON.stringify(blank(row[k]))));
+
 export function openForm(mod, row = null, prefill = {}) {
   const isEdit = !!row;
+  const original = row ? { ...row } : null; // keadaan saat formulir dibuka
   const inputs = {};
   const val = (f) => {
     if (isEdit) {
@@ -121,9 +127,9 @@ export function openForm(mod, row = null, prefill = {}) {
     }
     const bad = mod.validate?.(out);
     if (bad) { err.textContent = bad; err.hidden = false; return; }
-    mod.beforeSave?.(out);
+    mod.beforeSave?.(out, original);
     submit.disabled = true;
-    const ok = await run(async () => { await (isEdit ? updateRow(mod.table, row.id, out) : insertRow(mod.table, out)); await mod.afterSave?.(out, row); }, isEdit ? "Tersimpan ✓" : "Ditambahkan ✓");
+    const ok = await run(async () => { await (isEdit ? updateRow(mod.table, row.id, changedOnly(original, out)) : insertRow(mod.table, out)); await mod.afterSave?.(out, row); }, isEdit ? "Tersimpan ✓" : "Ditambahkan ✓");
     submit.disabled = false;
     if (ok) close();
   });
@@ -204,7 +210,8 @@ function maintenanceView(root) {
   const mod = modByKey.maintenance, assetMod = modByKey.assets;
   const st = (uiState.maintenance ||= { f: "all" });
   const tools = serviceTools({ openForm, run });
-  const homeRows = state.data.maintenance, veh = serviceAssets();
+  const vehLocked = isLocked("assets"); // data kendaraan ikut kunci PIN "Aset & Dokumen"
+  const homeRows = state.data.maintenance, veh = vehLocked ? [] : serviceAssets();
   const homeSoon = (r) => { const n = nextDue(r); return n && daysBetween(today(), n) <= 14; };
   const FILTERS = [["all", "Semua"], ["home", "🏠 Rumah"], ["veh", "🚗 Kendaraan"], ["soon", "⚠ Segera / terlambat"]];
   const showHome = st.f !== "veh", showVeh = st.f !== "home";
@@ -220,20 +227,24 @@ function maintenanceView(root) {
     h("h1", null, h("span", null, mod.icon), mod.title, h("span", { class: "tag" }, String(home.length + vs.length))),
     h("div", { style: { display: "flex", gap: ".5rem", flexWrap: "wrap" } },
       h("button", { class: "btn orange", type: "button", onclick: () => openForm(mod) }, "＋ Rumah"),
-      h("button", { class: "btn blue", type: "button", onclick: () => openForm(assetMod, null, { type: "Motor" }) }, "＋ Kendaraan"))),
+      vehLocked ? null : h("button", { class: "btn blue", type: "button", onclick: () => openForm(assetMod, null, { type: "Motor" }) }, "＋ Kendaraan"))),
     h("div", { class: "filters", role: "group", "aria-label": "Filter" }, FILTERS.map(([id, label]) =>
       h("button", { type: "button", class: id === st.f ? "on" : "", onclick: () => { st.f = id; document.dispatchEvent(new CustomEvent("rt:rerender")); } }, label))));
+  const hidden = showVeh && vehLocked;
+  if (hidden) root.append(h("div", { class: "box card", style: { marginBottom: "1rem", alignItems: "flex-start" } }, h("b", null, "🔒 Data kendaraan terkunci"),
+    h("p", { class: "note" }, "Buka menu Aset dengan PIN untuk melihat jadwal dan riwayat servis."), h("a", { class: "btn sm yellow", href: "#/assets" }, "Buka dengan PIN")));
   if (!home.length && !vs.length) {
+    if (hidden && (!showHome || homeRows.length)) return;
     root.append(emptyState(mod.icon, homeRows.length || veh.length ? "Tidak ada yang cocok" : "Belum ada jadwal perawatan",
       "Servis AC, kuras bak mandi, ganti filter air, servis motor atau mobil, ganti oli…",
       h("div", { style: { display: "flex", gap: ".5rem", flexWrap: "wrap", justifyContent: "center" } },
         h("button", { class: "btn orange", type: "button", onclick: () => openForm(mod) }, "＋ Perawatan rumah"),
-        h("button", { class: "btn blue", type: "button", onclick: () => openForm(assetMod, null, { type: "Motor" }) }, "＋ Kendaraan"))));
+        vehLocked ? null : h("button", { class: "btn blue", type: "button", onclick: () => openForm(assetMod, null, { type: "Motor" }) }, "＋ Kendaraan"))));
     return;
   }
   if (home.length) { if (st.f === "all" || st.f === "soon") root.append(h("div", { class: "group-title" }, "🏠 Rumah")); root.append(h("div", { class: "grid" }, home.map((r) => wrapCard(mod, r, api)))); }
   if (vs.length) { if (st.f === "all" || st.f === "soon") root.append(h("div", { class: "group-title" }, "🚗 Kendaraan")); root.append(h("div", { class: "grid wide" }, vs.map((a) => tools.card(a)))); }
-  if (showVeh && !veh.length) root.append(h("p", { class: "disc" }, "Belum ada kendaraan. Tekan “＋ Kendaraan” untuk mencatat motor atau mobil beserta jadwal servisnya."));
+  if (showVeh && !vehLocked && !veh.length) root.append(h("p", { class: "disc" }, "Belum ada kendaraan. Tekan “＋ Kendaraan” untuk mencatat motor atau mobil beserta jadwal servisnya."));
 }
 
 // ============================================================
@@ -391,10 +402,13 @@ export const MODULES = [
     card: (r, api) => {
       const complete = async (on) => {
         if (on && r.repeat && r.repeat !== "none") {
-          const step = (d) => (r.repeat === "daily" ? addDays(d, 1) : r.repeat === "weekly" ? addDays(d, 7) : addMonths(d, 1));
-          let next = step(r.due_date || today()), guard = 0;
+          const base = r.due_date || today(), dom = Number(base.slice(8, 10));
+          // Tanggal acuan bulanan (mis. 31) disimpan agar tidak bergeser setelah melewati bulan pendek.
+          const anchor = r.repeat_day && dom === Math.min(r.repeat_day, daysInMonth(base)) ? r.repeat_day : dom;
+          const step = (d) => (r.repeat === "daily" ? addDays(d, 1) : r.repeat === "weekly" ? addDays(d, 7) : addMonths(d, 1, anchor));
+          let next = step(base), guard = 0;
           while (daysBetween(today(), next) <= 0 && guard++ < 400) next = step(next);
-          return api.patch(r, { status: "todo", due_date: next }, `Dijadwalkan lagi: ${fmtShort(next)} 🔁`);
+          return api.patch(r, { status: "todo", due_date: next, ...(r.repeat === "monthly" ? { repeat_day: anchor } : {}) }, `Dijadwalkan lagi: ${fmtShort(next)} 🔁`);
         }
         return api.patch(r, { status: on ? "done" : "todo" });
       };
@@ -577,7 +591,7 @@ export const MODULES = [
       { k: "last_worn", label: "Terakhir dipakai", type: "date", hint: "Boleh kosong. Nanti terisi sendiri lewat tombol “Dipakai hari ini”." },
       { k: "notes", label: "Catatan", type: "textarea", placeholder: "mis. Hadiah, perlu dijahit, dipakai hanya untuk kondangan" },
     ],
-    beforeSave: (o) => { o.qty = Math.max(1, Math.round(Number(o.qty) || 1)); o.status ??= STATUS.use; },
+    beforeSave: (o, old) => { o.qty = Math.max(1, Math.round(Number(o.qty) || 1)); if (!old) o.status = STATUS.use; }, // saat diubah, status (mis. "Sudah dilepas") dipertahankan
     afterSave: async (o, old) => {
       if (old) return;
       const t = state.data.clothes_targets.find((x) => x.person === o.person)?.target;

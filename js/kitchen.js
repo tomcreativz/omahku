@@ -31,15 +31,19 @@ export function convert(n, from, to) {
 
 // ---- baca jumlah ----
 const FR = { "½": 0.5, "¼": 0.25, "¾": 0.75, "⅓": 1 / 3, "⅔": 2 / 3 };
-function num(t) {
-  t = t.trim().replace(/,/g, ".");
+// "1.000" atau "1.500,5" = penulisan ribuan Indonesia (titik pemisah ribuan, koma desimal).
+const THOUSANDS = /^[1-9]\d{0,2}(\.\d{3})+(,\d+)?$/;
+export function parseNum(t) {
+  t = String(t).trim();
+  if (THOUSANDS.test(t)) return Number(t.replace(/\./g, "").replace(",", "."));
+  t = t.replace(/,/g, ".");
   if (FR[t] != null) return FR[t];
   let m = t.match(/^(\d+)\s*([½¼¾⅓⅔])$/); if (m) return Number(m[1]) + FR[m[2]];
   m = t.match(/^(\d+)\s*\/\s*(\d+)$/); if (m) return Number(m[2]) ? Number(m[1]) / Number(m[2]) : null;
   m = t.match(/^(\d+)\s+(\d+)\s*\/\s*(\d+)$/); if (m) return Number(m[3]) ? Number(m[1]) + Number(m[2]) / Number(m[3]) : null;
   m = t.match(/^\d+(\.\d+)?$/); return m ? Number(t) : null;
 }
-const NUM = String.raw`(\d+\s+\d+\s*\/\s*\d+|\d+\s*\/\s*\d+|\d+\s*[½¼¾⅓⅔]|[½¼¾⅓⅔]|\d+(?:[.,]\d+)?)`;
+const NUM = String.raw`(\d+\s+\d+\s*\/\s*\d+|\d+\s*\/\s*\d+|\d+\s*[½¼¾⅓⅔]|[½¼¾⅓⅔]|[1-9]\d{0,2}(?:\.\d{3})+(?:,\d+)?|\d+(?:[.,]\d+)?)`;
 const QRE = new RegExp(String.raw`(^|[\s(])${NUM}\s*([a-zA-Z]+)?(?=$|[\s),.;])`, "i");
 
 // "Ayam 1/2 kg" → {name:"Ayam", n:0.5, unit:"kg"}; "2 butir telur" → {name:"telur", n:2, unit:"butir"}; "Garam secukupnya" → n:null
@@ -48,7 +52,7 @@ export function parseIngredient(line) {
   if (!raw) return null;
   const m = raw.match(QRE);
   if (!m) return { raw, name: cleanName(raw), n: null, unit: "" };
-  const n = num(m[2]);
+  const n = parseNum(m[2]);
   let unit = "", cut = m[0];
   if (m[3] && UNIT_WORDS.has(m[3].toLowerCase())) unit = m[3].toLowerCase();
   else if (m[3]) cut = m[0].slice(0, m[0].length - m[3].length); // kata biasa setelah angka bukan satuan (mis. "2 telur")

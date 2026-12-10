@@ -1,9 +1,9 @@
 // Jendela penghubung Belanja ↔ Stok ↔ Menu.
 import { h, modal, confirmBox, toast, today } from "./ui.js";
 import { state, insertRow, updateRow, deleteMany } from "./data.js";
-import { parseQty, planStockIn, planCook, convert, round, defaultMin, candidates, qtyText, STOCK_CATS, UNIT_LIST } from "./kitchen.js";
+import { parseQty, parseNum, planStockIn, planCook, convert, round, defaultMin, candidates, qtyText, STOCK_CATS, UNIT_LIST } from "./kitchen.js";
 
-const num = (v) => { const n = Number(String(v).replace(",", ".")); return Number.isFinite(n) ? n : NaN; };
+const num = (v) => { const n = parseNum(v) ?? Number(String(v).replace(",", ".")); return Number.isFinite(n) ? n : NaN; };
 const field = (label, input) => h("label", { class: "field", style: { margin: 0 } }, h("span", { style: { fontSize: ".78rem", fontWeight: 700 } }, label), input);
 const stockInfo = (s) => `${s.name}: ${qtyText(Number(s.qty) || 0, s.unit)}`;
 

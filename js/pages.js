@@ -1,11 +1,11 @@
 // Halaman Beranda, Pengaturan, dan menu "Lainnya".
 import { CONFIG } from "./config.js";
 import { h, chip, toast, modal, copyText, today, daysBetween, fmtDate, fmtShort, hhmm, relDay } from "./ui.js";
-import { state, meMember, memberName, updateRow, TABLES, isOwner, renameHousehold, renameMe, inviteMember, cancelInvite, setPassword, loadMembers, loadAll, setMemberAlias, setMemberRole, ROLE_PRESETS } from "./data.js";
+import { state, meMember, memberName, updateRow, TABLES, isOwner, renameHousehold, renameMe, inviteMember, cancelInvite, setPassword, loadMembers, loadAll, setMemberAlias, setMemberRole, ROLE_PRESETS, switchHousehold } from "./data.js";
 import { familyKeyBox } from "./ai.js";
 import { MODULES, modByKey, run, openForm, addToShopping, nextDue, progressOf } from "./modules.js";
 import { assetAlerts, serviceAlerts } from "./assets.js";
-import { isLocked, lockSettings } from "./lock.js";
+import { isLocked, lockSettings, requirePin } from "./lock.js";
 import { docAlerts } from "./documents.js";
 import { summarize, piecesOf } from "./clothes.js";
 import { vaxAlerts } from "./health.js";
@@ -182,6 +182,10 @@ export function renderSettings(root, { logout, onRenamed }) {
   const oldPw = state.user.hasPassword ? h("input", { type: "password", placeholder: "Password saat ini", autocomplete: "current-password", "aria-label": "Password saat ini" }) : null;
   const pw = h("input", { type: "password", placeholder: "Password baru (min. 8 karakter)", minlength: 8, autocomplete: "new-password", "aria-label": "Password baru" });
 
+  const housePick = state.households.length > 1
+    ? h("select", { "aria-label": "Rumah yang ditampilkan" }, state.households.map((x) => h("option", { value: x.id, selected: x.id === hh.id }, x.name)))
+    : null;
+
   const total = state.members.length + state.pending.length;
   const full = total >= hh.max_members;
 
@@ -235,6 +239,8 @@ export function renderSettings(root, { logout, onRenamed }) {
           const v = hhName.value.trim(); if (!v) throw new Error("Nama rumah tidak boleh kosong.");
           await renameHousehold(v); onRenamed();
         }, "Tersimpan ✓") }, "Simpan nama rumah"),
+        housePick ? h("div", { class: "field", style: { marginTop: ".6rem" } }, h("label", null, "Akun ini tergabung di beberapa rumah"), housePick,
+          h("button", { class: "btn sm white", type: "button", onclick: () => run(() => switchHousehold(housePick.value)) }, "Pindah rumah")) : null,
         h("hr", { style: { border: "1.5px dashed var(--ink)", margin: ".8rem 0" } }),
         h("b", null, "💌 Undang pasangan"),
         owner
@@ -283,7 +289,8 @@ export function renderSettings(root, { logout, onRenamed }) {
         h("div", { class: "note" }, `${CONFIG.APP_NAME} menyimpan data di Appwrite milik Anda. Cadangan ini berguna sebagai arsip pribadi.`))));
 }
 
-function exportBackup() {
+async function exportBackup() {
+  if ((isLocked("health") || isLocked("assets")) && !(await requirePin("Unduh cadangan", "Cadangan berisi data Kesehatan, Aset, dan Dokumen yang sedang terkunci."))) return;
   const out = { app: CONFIG.APP_NAME, exported_at: new Date().toISOString(), household: { name: state.household.name }, members: state.members.map((m) => m.display_name), data: {} };
   for (const t of TABLES) if (t !== "app_settings") out.data[t] = state.data[t].map(({ household_id, created_by, ...rest }) => rest);
   const a = h("a", { href: URL.createObjectURL(new Blob([JSON.stringify(out, null, 2)], { type: "application/json" })), download: `omahku-cadangan-${today()}.json` });
