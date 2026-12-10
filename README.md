@@ -7,9 +7,10 @@ Backend: **Appwrite Cloud** (login, database, realtime, undangan pasangan lewat 
 
 ## Fitur
 
-Beranda · Agenda · Tugas Rumah (berulang) · Daftar Belanja · Stok · Menu Dapur · Perawatan Rumah ·
-Target Keluarga · Kontak Darurat (112/119/110/113/115 + kontak sendiri) · Riwayat Kesehatan ·
-Pengaturan (undang pasangan, nama, password, cadangan JSON, pasang aplikasi).
+- **Harian:** Beranda · Agenda · Tugas Rumah (berulang) · Daftar Belanja · pencarian semua menu.
+- **Rumah:** Stok · Menu Dapur (bisa minta saran AI) · Pakaian · Perawatan Rumah & servis kendaraan · Aset & Dokumen.
+- **Keluarga:** Target Keluarga · Kontak Darurat (112/119/110/113/115 + kontak sendiri) · Kesehatan (riwayat, pengukuran, imunisasi anak).
+- **Lainnya:** undang pasangan, kunci PIN untuk Kesehatan serta Aset & Dokumen, mode gelap, cadangan JSON, bisa dipasang dan dipakai offline.
 
 ## Ringkas
 
@@ -22,13 +23,21 @@ Pengaturan (undang pasangan, nama, password, cadangan JSON, pasang aplikasi).
 ## Struktur
 
 ```
-index.html · manifest.webmanifest · sw.js
+index.html · manifest.webmanifest · sw.js · .nojekyll
 css/style.css          tema neobrutalism
 js/config.js           Endpoint & Project ID  <-- isi ini
-js/data.js             klien Appwrite, state, realtime, undangan
+js/app.js              login, onboarding, tautan email, router
+js/data.js             klien Appwrite, state, antrean offline, realtime, undangan
+js/offline.js          penyimpanan di perangkat (IndexedDB)
+js/lock.js             kunci PIN
 js/modules.js          definisi modul + form & daftar generik
 js/pages.js            Beranda, Pengaturan, menu
-js/app.js              login, onboarding, tautan email, router
+js/search.js           pencarian
+js/ui.js · theme.js    helper tampilan, mode gelap
+js/assets.js · assetcalc.js · documents.js     aset, kendaraan, dokumen
+js/health.js · healthcalc.js · vaxcalc.js      kesehatan & imunisasi
+js/kitchen.js · kitchenui.js · ai.js           belanja ↔ stok ↔ menu, saran AI
+js/clothes.js          pakaian
 vendor/appwrite.js     Appwrite Web SDK (self-hosted)
 fonts/ icons/          Space Grotesk, ikon PWA
 ```

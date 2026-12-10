@@ -158,7 +158,7 @@ Jika langkah 3 gagal dengan "user_unauthorized" / "not authorized": ulangi langk
 ## 8. Tayangkan di GitHub Pages
 
 1. Di GitHub: **New repository** → nama `omahku` → **Public** (GitHub Pages gratis memerlukan repo publik, kecuali Anda memakai paket berbayar) → **Create**.
-2. Klik **uploading an existing file** → seret **seluruh isi folder proyek** (pastikan `index.html` ada di akar repo, termasuk folder `js`, `css`, `vendor`, `fonts`, `icons`, dan file `.nojekyll`) → **Commit changes**.
+2. Klik **uploading an existing file** → seret **seluruh isi folder proyek** (pastikan `index.html` ada di akar repo, termasuk folder `js`, `css`, `vendor`, `fonts`, `icons`, dan file `.nojekyll`; file berawalan titik sering tersembunyi, jadi bila tidak ikut terunggah, buat lewat **Add file → Create new file** dengan nama `.nojekyll`) → **Commit changes**.
 3. **Settings → Pages → Build and deployment → Source: Deploy from a branch → Branch: `main` / `(root)` → Save**.
 4. Tunggu 1–2 menit. Alamatnya: `https://USERNAME.github.io/omahku/`.
 5. **Pastikan** hostname `USERNAME.github.io` sudah didaftarkan di langkah 3.
@@ -191,7 +191,9 @@ Catatan:
 - **iPhone / iPad**: Safari → tombol **Bagikan** → **Tambah ke Layar Utama**.
 - **Komputer (Chrome/Edge)**: ikon instal di kolom alamat.
 
-Aplikasi akan punya ikon sendiri dan terbuka layar penuh. Aplikasi juga bisa dibuka **tanpa internet**: data terakhir tersimpan di perangkat dan tetap bisa dilihat. Tambah/ubah/hapus catatan saat offline akan diantre lalu dikirim otomatis begitu internet kembali (ada pita merah di atas layar selama offline). Syarat: aplikasi sudah pernah dibuka **sekali saat online** di perangkat itu. Fitur yang tetap butuh internet: undang anggota, ganti nama/password, dan saran AI. Saat Keluar dari akun, salinan data di perangkat ikut dihapus.
+Aplikasi akan punya ikon sendiri dan terbuka layar penuh. Aplikasi juga bisa dibuka **tanpa internet**: data terakhir tersimpan di perangkat dan tetap bisa dilihat. Tambah/ubah/hapus catatan saat offline akan diantre lalu dikirim otomatis begitu internet kembali (ada pita merah di atas layar selama offline). Syarat: aplikasi sudah pernah dibuka **sekali saat online** di perangkat itu. Fitur yang tetap butuh internet: undang anggota, ganti nama/password, saran AI, pindah rumah, dan **Keluar dari akun** (termasuk "Lupa PIN"). Saat Keluar dari akun, salinan data di perangkat ikut dihapus.
+
+Bila server sedang sibuk atau sesi login habis saat antrean dikirim, perubahan **tetap disimpan** di perangkat dan dikirim lagi nanti (jika diminta, login dengan akun yang sama). Perubahan yang ditolak permanen (misalnya catatannya sudah dihapus pasangan) tidak bisa dikirim dan akan dibuang.
 
 ---
 
@@ -202,7 +204,9 @@ Aplikasi akan punya ikon sendiri dan terbuka layar penuh. Aplikasi juga bisa dib
 - Tabel hanya mengizinkan **Create** untuk pengguna login; tidak ada izin baca di tingkat tabel.
 - **Uji keamanan 2 menit:** daftar akun ketiga dengan email lain di jendela penyamaran. Akun itu harus melihat halaman "Buat rumah" yang kosong, tanpa data Anda.
 - Riwayat kesehatan bersifat sensitif; suami dan istri sama-sama bisa melihatnya.
-- Jika dua orang mengubah **catatan yang sama** pada detik yang sama, perubahan yang terakhir tersimpan menimpa yang sebelumnya (cukup untuk pemakaian keluarga).
+- Jika dua orang mengubah **catatan yang sama**, yang dikirim hanya kolom yang diubah, jadi perubahan pada kolom lain tetap aman. Jika **kolom yang sama** diubah keduanya (misalnya jumlah stok), nilai yang terkirim terakhir yang dipakai.
+- **Kunci PIN** melindungi tampilan di perangkat ini saja (bukan enkripsi). PIN diminta untuk mematikan perlindungan, memperpanjang waktu buka, dan mengunduh cadangan saat data terkunci.
+- Satu akun sebaiknya hanya di satu rumah. Jika tergabung di lebih dari satu, aplikasi menampilkan **satu rumah** (pilihan awal: anggotanya terbanyak) dan bisa diganti di **Pengaturan → Pindah rumah**.
 
 ---
 
