@@ -1,0 +1,29 @@
+# Menjaga proyek Supabase gratis tetap aktif: mengirim ping ke database tiap 6 jam.
+name: Ping Supabase
+on:
+  schedule:
+    - cron: "17 */6 * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: write
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Ping database
+        run: |
+          url=$(sed -n 's/.*SUPABASE_URL: *"\([^"]*\)".*/\1/p' js/config.js)
+          key=$(sed -n 's/.*SUPABASE_KEY: *"\([^"]*\)".*/\1/p' js/config.js)
+          case "$url $key" in *GANTI-DENGAN*) echo "js/config.js belum diisi"; exit 1;; esac
+          for i in 1 2 3; do
+            curl -fsS --retry 3 -X POST "$url/rest/v1/rpc/ping" -H "apikey: $key" -H "Content-Type: application/json" -d '{}'
+            echo
+          done
+      # GitHub mematikan jadwal bila repo publik sepi 60 hari; langkah ini mengaktifkannya kembali.
+      - name: Pertahankan jadwal
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/$GITHUB_REPOSITORY/actions/workflows/supabase-ping.yml/enable"
