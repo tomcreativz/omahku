@@ -1,6 +1,6 @@
 // Penyimpanan offline Omahku: salinan data ("snapshot") dan antrean perubahan ("outbox") di IndexedDB.
 // Modul ini sengaja tidak mengimpor modul lain agar tidak membuat siklus impor.
-const DB_NAME = "omahku-offline", STORE = "kv";
+const DB_NAME = "omahku-offline-sb", STORE = "kv"; // nama baru: jangan tercampur data versi Appwrite
 
 let dbp = null;
 const open = () => dbp || (dbp = new Promise((resolve, reject) => {
@@ -33,7 +33,11 @@ export function isNetworkError(e) {
   return e.name === "TypeError" || /failed to fetch|networkerror|network request failed|load failed|internet connection/i.test(msg);
 }
 
-// Gangguan SEMENTARA (jaringan putus, server sibuk/galat, terlalu banyak permintaan): aman dicoba lagi nanti.
-export const isTemporaryError = (e) => isNetworkError(e) || (!!e && (e.code === 408 || e.code === 429 || e.code >= 500));
+// Proyek Supabase di-pause (paket gratis): datanya masih ada, bisa dipakai lagi setelah di-Restore dari Console.
+export const isPausedError = (e) => !!e && (e.code === 540 || /project is paused/i.test(e.message || ""));
+export const PAUSED_MESSAGE = "Proyek Supabase sedang di-pause. Buka dashboard Supabase lalu klik Resume project.";
+
+// Gangguan SEMENTARA (jaringan putus, proyek di-pause, server sibuk/galat, terlalu banyak permintaan): aman dicoba lagi nanti.
+export const isTemporaryError = (e) => isNetworkError(e) || isPausedError(e) || (!!e && (e.code === 408 || e.code === 429 || e.code >= 500));
 
 export const OFFLINE_MESSAGE = "Tidak ada koneksi internet. Fitur ini membutuhkan internet.";

@@ -1,7 +1,7 @@
 // Halaman Beranda, Pengaturan, dan menu "Lainnya".
 import { CONFIG } from "./config.js";
 import { h, chip, toast, modal, copyText, today, daysBetween, fmtDate, fmtShort, hhmm, relDay } from "./ui.js";
-import { state, meMember, memberName, updateRow, TABLES, isOwner, renameHousehold, renameMe, inviteMember, cancelInvite, setPassword, loadMembers, loadAll, setMemberAlias, setMemberRole, ROLE_PRESETS, switchHousehold } from "./data.js";
+import { state, meMember, memberName, updateRow, TABLES, isOwner, renameHousehold, renameMe, inviteMember, cancelInvite, setPassword, loadMembers, loadAll, setMemberAlias, setMemberRole, ROLE_PRESETS, switchHousehold, inviteLink, importBackup } from "./data.js";
 import { familyKeyBox } from "./ai.js";
 import { MODULES, modByKey, run, openForm, addToShopping, nextDue, progressOf } from "./modules.js";
 import { assetAlerts, serviceAlerts } from "./assets.js";
@@ -217,9 +217,9 @@ export function renderSettings(root, { logout, onRenamed }) {
 
   const members = h("div", { style: { display: "flex", flexDirection: "column", gap: ".5rem" } },
     state.members.map(memberRow),
-    state.pending.map((m) => li(m.email || m.display_name, "Undangan terkirim — menunggu diterima", owner
-      ? h("button", { class: "btn sm white", type: "button", onclick: () => run(async () => { await cancelInvite(m.membership_id); schedule(); }, "Undangan dibatalkan") }, "Batalkan")
-      : chip("⏳ Menunggu", "yellow"))));
+    state.pending.map((m) => li(m.email || m.display_name, m.expired ? "Tautan kedaluwarsa — batalkan lalu undang lagi" : "Menunggu diterima", h("span", { style: { display: "inline-flex", gap: ".4rem", flexWrap: "wrap" } },
+      m.expired ? null : h("button", { class: "btn sm yellow", type: "button", onclick: () => showInvite(inviteLink(m.code), m.email) }, "Tautan"),
+      h("button", { class: "btn sm white", type: "button", onclick: () => run(async () => { await cancelInvite(m.membership_id); schedule(); }, "Undangan dibatalkan") }, "Batalkan")))));
 
   const invEmail = h("input", { type: "email", placeholder: "email pasangan", autocomplete: "off", "aria-label": "Email pasangan" });
   const invName = h("input", { type: "text", placeholder: "Nama panggilan pasangan (opsional)", maxlength: 40, "aria-label": "Nama pasangan" });
@@ -248,9 +248,9 @@ export function renderSettings(root, { logout, onRenamed }) {
             ? h("div", { class: "note" }, `Rumah ini sudah terisi (${total}/${hh.max_members}).`)
             : h("form", { style: { display: "flex", flexDirection: "column", gap: ".6rem" }, onsubmit: (e) => {
                 e.preventDefault();
-                run(async () => { await inviteMember(invEmail.value.trim(), invName.value.trim()); invEmail.value = ""; invName.value = ""; schedule(); }, "Undangan terkirim ke email pasangan ✉️");
-              } }, invEmail, invName, h("button", { class: "btn pink", type: "submit" }, "Kirim undangan"),
-              h("div", { class: "note" }, "Pasangan akan menerima email berisi tautan. Setelah mengkliknya, ia membuat password dan langsung bergabung. Cek folder spam bila belum masuk.")))
+                run(async () => { const email = invEmail.value.trim(); const link = await inviteMember(email, invName.value.trim()); invEmail.value = ""; invName.value = ""; schedule(); showInvite(link, email); }, "Tautan undangan dibuat ✓");
+              } }, invEmail, invName, h("button", { class: "btn pink", type: "submit" }, "Buat tautan undangan"),
+              h("div", { class: "note" }, "Kirim tautannya ke pasangan lewat WhatsApp. Ia membukanya, mendaftar dengan email yang sama, lalu langsung bergabung. Berlaku 7 hari.")))
           : h("div", { class: "note" }, "Hanya pembuat rumah yang dapat mengundang anggota.")),
 
       h("section", { class: "box card" }, h("h3", null, "👨‍👩‍👧 Anggota"), members,
@@ -286,7 +286,32 @@ export function renderSettings(root, { logout, onRenamed }) {
         installBtn,
         isIOS ? h("div", { class: "note" }, "iPhone/iPad: ketuk tombol Bagikan di Safari, lalu “Tambah ke Layar Utama”.") : h("div", { class: "note" }, "Bila tombol pasang tidak muncul, gunakan menu browser: “Instal aplikasi” / “Tambahkan ke layar utama”."),
         h("button", { class: "btn blue", type: "button", onclick: exportBackup }, "💾 Unduh cadangan data (JSON)"),
-        h("div", { class: "note" }, `${CONFIG.APP_NAME} menyimpan data di Appwrite milik Anda. Cadangan ini berguna sebagai arsip pribadi.`))));
+        h("div", { class: "note" }, `${CONFIG.APP_NAME} menyimpan data di Supabase milik Anda. Cadangan ini berguna sebagai arsip pribadi.`),
+        owner ? importBox() : null)));
+}
+
+function showInvite(link, email) {
+  const text = `Gabung rumah kita di Omahku: ${link}\n(daftar dengan email ${email})`;
+  modal("Kirim tautan ke pasangan", h("div", null,
+    h("div", { class: "field" }, h("label", null, "Tautan undangan untuk " + email), h("input", { type: "text", readonly: true, value: link, "aria-label": "Tautan undangan", onfocus: (e) => e.target.select() })),
+    h("div", { class: "foot" },
+      h("button", { class: "btn white", type: "button", onclick: () => copyText(link) }, "📋 Salin"),
+      h("a", { class: "btn green", href: "https://wa.me/?text=" + encodeURIComponent(text), target: "_blank", rel: "noopener" }, "WhatsApp"))));
+}
+
+// Impor cadangan JSON dari versi lama.
+function importBox() {
+  const file = h("input", { type: "file", accept: ".json,application/json", hidden: true, onchange: () => run(async () => {
+    const f = file.files[0]; file.value = "";
+    if (!f) return;
+    let backup;
+    try { backup = JSON.parse(await f.text()); } catch { throw new Error("File bukan JSON yang valid."); }
+    const n = await importBackup(backup, (names) => confirm(`Anggota lama ini belum bergabung: ${names.join(", ")}. Tugas yang ditujukan kepadanya akan kosong. Sebaiknya undang dulu. Tetap impor?`));
+    if (n != null) toast(`${n} catatan diimpor ✓`, "ok");
+  }) });
+  return h("div", { style: { display: "flex", flexDirection: "column", gap: ".4rem", marginTop: ".6rem" } }, file,
+    h("button", { class: "btn white", type: "button", onclick: () => file.click() }, "📥 Impor cadangan (JSON)"),
+    h("div", { class: "note" }, "Untuk memindahkan data dari versi Appwrite. Undang pasangan dulu agar tugasnya ikut tersambung."));
 }
 
 async function exportBackup() {

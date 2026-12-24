@@ -1,6 +1,6 @@
 // Saran menu dari AI lewat OpenRouter.
 // API key OpenRouter adalah KEY KELUARGA: satu key untuk seluruh anggota, disimpan di data keluarga (app_settings).
-// Semua anggota memakainya; hanya pemilik rumah (anggota pertama) yang dapat mengubah/menghapusnya (izin ditegakkan Appwrite).
+// Semua anggota memakainya; hanya pemilik rumah (anggota pertama) yang dapat mengubah/menghapusnya (izin ditegakkan database).
 import { h, chip, modal, toast, today, addDays, daysBetween, fmtDate, fmtShort } from "./ui.js";
 import { state, insertMany, updateRow, isOwner, ownerMember, familyAI, saveFamilyAI } from "./data.js";
 

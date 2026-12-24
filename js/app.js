@@ -1,7 +1,7 @@
 import { CONFIG } from "./config.js";
 import { h, $, toast } from "./ui.js";
-import { configured, state, onChange, loadHousehold, loadAll, subscribe, unsubscribe, meMember, fetchUser, signIn, signUp, signOut, sendRecovery, completeRecovery, setPassword, acceptInvite, createHousehold, syncMyProfile, loadMembers, loadOutbox, restoreOffline, clearOffline, flushOutbox, pendingCount, rememberHousehold } from "./data.js";
-import { isTemporaryError } from "./offline.js";
+import { configured, state, onChange, loadHousehold, loadAll, subscribe, unsubscribe, meMember, fetchUser, signIn, signUp, signOut, sendRecovery, completeRecovery, acceptInvite, authLink, createHousehold, syncMyProfile, loadMembers, loadOutbox, restoreOffline, clearOffline, flushOutbox, pendingCount } from "./data.js";
+import { isTemporaryError, isPausedError, PAUSED_MESSAGE } from "./offline.js";
 import { forgetAI } from "./ai.js";
 import { MODULES, modByKey, renderModule } from "./modules.js";
 import { renderDashboard, renderSettings, renderMore } from "./pages.js";
@@ -58,29 +58,47 @@ const splash = () => mount(h("div", { class: "splash" }, h("div", { class: "spin
 
 const friendly = (e) => {
   const m = typeof e === "string" ? e : e?.message || "", t = e?.type || "";
-  if (t === "user_invalid_credentials" || /invalid credentials/i.test(m)) return "Email atau password salah.";
-  if (t === "user_already_exists" || /already exists|already registered/i.test(m)) return "Email sudah terdaftar. Silakan masuk.";
-  if (t === "user_blocked") return "Akun ini diblokir.";
-  if (t === "general_rate_limit_exceeded" || /rate limit|too many/i.test(m)) return "Terlalu banyak percobaan. Coba lagi beberapa menit lagi.";
-  if (t === "password_recently_used" || t === "password_personal_data") return "Password tidak diterima. Gunakan password lain yang lebih unik.";
-  if (/password.*(between 8|at least 8|8 and)/i.test(m)) return "Password minimal 8 karakter.";
-  if (t === "user_password_mismatch") return "Password saat ini salah.";
-  if (t === "team_invalid_secret" || t === "team_invite_mismatch") return "Tautan undangan tidak valid atau sudah kedaluwarsa. Minta pasangan mengirim ulang.";
-  if (t === "general_unauthorized_scope" || e?.code === 401) return "Sesi berakhir atau tidak punya izin. Silakan masuk lagi.";
-  if (/failed to fetch|network|load failed/i.test(m)) return "Tidak bisa terhubung ke server. Periksa koneksi internet, atau pastikan alamat situs ini sudah didaftarkan sebagai Platform Web di Appwrite.";
+  if (isPausedError(e)) return PAUSED_MESSAGE;
+  if (t === "invalid_credentials" || /invalid login credentials/i.test(m)) return "Email atau password salah.";
+  if (t === "user_already_exists" || /already registered/i.test(m)) return "Email sudah terdaftar. Silakan masuk.";
+  if (/password should be at least/i.test(m)) return "Password minimal 8 karakter.";
+  if (t === "email_address_not_authorized" || /not authorized.*email|email address.*not authorized/i.test(m)) return "Supabase belum bisa mengirim email ke alamat ini. Lihat bagian Lupa password di TUTORIAL.md.";
+  if (e?.code === 429 || /rate limit|too many/i.test(m)) return "Terlalu banyak percobaan. Coba lagi beberapa menit lagi.";
+  if (t === "confirm_email" || t === "email_not_confirmed") return "Matikan “Confirm email” di Supabase (lihat TUTORIAL.md), atau klik tautan konfirmasi di email Anda.";
+  if (e?.code === 401) return "Sesi berakhir atau tidak punya izin. Silakan masuk lagi.";
+  if (/failed to fetch|network|load failed/i.test(m)) return "Tidak bisa terhubung ke server. Periksa koneksi internet dan URL Supabase di js/config.js.";
   return m || "Terjadi kesalahan.";
 };
+
+// Kode undangan dari tautan disimpan dulu: baru bisa dipakai setelah pengguna masuk / mendaftar.
+const INVITE_KEY = "omahku_invite";
+let inviteMemory = null; // cadangan bila penyimpanan perangkat diblokir
+const invite = {
+  get: () => { try { return localStorage.getItem(INVITE_KEY) || inviteMemory; } catch { return inviteMemory; } },
+  set: (v) => { inviteMemory = v; try { localStorage.setItem(INVITE_KEY, v); } catch { /* penyimpanan diblokir */ } },
+  clear: () => { inviteMemory = null; try { localStorage.removeItem(INVITE_KEY); } catch { /* abaikan */ } },
+};
+
+async function useInvite() {
+  const code = invite.get();
+  if (!code) return;
+  try { await acceptInvite(code); invite.clear(); toast("Berhasil bergabung 🏠", "ok"); }
+  catch (e) {
+    if (isTemporaryError(e) || e?.code === 401) return; // coba lagi nanti
+    invite.clear(); toast(friendly(e), "err");
+  }
+}
 
 // ============================================================
 // Layar: belum dikonfigurasi
 // ============================================================
 function showSetup() {
   mount(h("div", { class: "auth" }, h("div", { class: "box card", style: { maxWidth: "620px" } },
-    logo(), h("h2", null, "Hampir siap! Hubungkan Appwrite"),
+    logo(), h("h2", null, "Hampir siap! Hubungkan Supabase"),
     h("ol", { style: { paddingLeft: "1.2rem", display: "flex", flexDirection: "column", gap: ".4rem" } },
-      h("li", null, "Buat proyek di cloud.appwrite.io."),
-      h("li", null, "Buat database + tabel sesuai ", h("code", null, "TUTORIAL.md"), "."),
-      h("li", null, "Isi Endpoint dan Project ID di ", h("code", null, "js/config.js"), "."),
+      h("li", null, "Buat proyek di supabase.com."),
+      h("li", null, "Jalankan ", h("code", null, "supabase/schema.sql"), " di SQL Editor."),
+      h("li", null, "Isi URL dan publishable key di ", h("code", null, "js/config.js"), "."),
       h("li", null, "Muat ulang halaman ini.")),
     h("p", { class: "note" }, "Panduan lengkap ada di TUTORIAL.md."))));
 }
@@ -121,8 +139,7 @@ function showAuth(initialMode = "in") {
       else await signUp(email.value.trim(), pass.value, nick.value.trim());
       state.user = await fetchUser(); await enter();
     } catch (err) {
-      if (err?.type === "user_session_already_exists") { state.user = await fetchUser(); await enter(); }
-      else say(friendly(err), true);
+      say(friendly(err), true);
     }
     submit.disabled = false;
   } },
@@ -131,6 +148,7 @@ function showAuth(initialMode = "in") {
     h("div", { class: "field" }, h("label", { for: "pw" }, "Password"), pass),
     submit, h("div", { style: { marginTop: ".6rem", textAlign: "center" } }, forgot));
   sync();
+  if (invite.get()) say("Anda diundang pasangan. Daftar (atau masuk) dengan email yang diundang.");
 
   const pills = [["📅 Agenda", "blue"], ["✅ Tugas", "green"], ["🛒 Belanja", "orange"], ["🎯 Target", "yellow"], ["🚨 Darurat", "red"], ["🩺 Kesehatan", "pink"]];
   mount(h("div", { class: "auth" }, h("div", { class: "wrap" },
@@ -166,11 +184,11 @@ function showOnboarding() {
     catch (err) { msg.textContent = friendly(err); msg.hidden = false; submit.disabled = false; }
   } },
     logo(), h("h2", { style: { margin: ".8rem 0 .2rem" } }, "Selamat datang! 👋"),
-    h("p", { style: { marginBottom: "1rem" } }, "Buat rumah tangga Anda. Setelah itu, undang pasangan lewat email di menu Pengaturan."),
+    h("p", { style: { marginBottom: "1rem" } }, "Buat rumah tangga Anda. Setelah itu, undang pasangan di menu Pengaturan."),
     msg, h("div", { class: "field" }, h("label", { for: "hn" }, "Nama rumah tangga"), hhName),
     h("div", { class: "field" }, h("label", { for: "nk" }, "Nama panggilanmu"), nick),
     submit,
-    h("div", { class: "msg", style: { marginTop: "1rem", marginBottom: 0 } }, "Sudah diundang pasangan? Buka tautan di email undangannya, bukan membuat rumah baru di sini."),
+    h("div", { class: "msg", style: { marginTop: "1rem", marginBottom: 0 } }, "Sudah diundang pasangan? Buka tautan undangan yang ia kirim, bukan membuat rumah baru di sini."),
     h("div", { style: { marginTop: ".6rem", textAlign: "center" } }, h("button", { class: "linkbtn", type: "button", onclick: logout }, "Keluar")));
   mount(h("div", { class: "auth" }, form));
 }
@@ -179,7 +197,7 @@ function showFatal(e) {
   console.error(e);
   mount(h("div", { class: "auth" }, h("div", { class: "box card", style: { maxWidth: "560px" } }, h("h2", null, "Gagal memuat data 😵"),
     h("div", { class: "msg err" }, friendly(e)),
-    h("p", { class: "note" }, "Periksa TUTORIAL.md: tabel “records” dengan kolom kind & data, izin tabel (Users → Create), Row security aktif, serta Platform Web untuk alamat situs ini."),
+    h("p", { class: "note" }, "Periksa TUTORIAL.md: supabase/schema.sql sudah dijalankan, URL & key di js/config.js benar, dan proyek tidak sedang di-pause."),
     h("div", { class: "sos" }, h("button", { class: "btn yellow", type: "button", onclick: () => enter() }, "Coba lagi"), h("button", { class: "btn white", type: "button", onclick: logout }, "Keluar")))));
 }
 
@@ -279,6 +297,7 @@ export function enter() {
       if (!state.user) { unsubscribe(); state.household = null; state.loaded = false; return showAuth(); }
       splash();
       await loadOutbox();
+      await useInvite();
       if (!(await loadHousehold())) return showOnboarding();
       await loadAll(); subscribe(); stale = false; showApp(); syncMyProfile().catch((e) => console.warn("Profil anggota belum tersimpan", e));
     } catch (e) {
@@ -327,44 +346,24 @@ async function logout() {
 }
 
 // ============================================================
-// Tautan dari email (undangan pasangan / reset password)
+// Tautan undangan dan reset password
 // ============================================================
 const cleanUrl = () => history.replaceState(null, "", location.pathname);
 
-async function handleInvite(p) {
-  splash();
-  try {
-    const cur = await fetchUser();
-    if (cur && cur.id !== p.userId) await signOut();            // browser masih login sebagai akun lain
-    try { await acceptInvite(p); }
-    catch (e) { if (e?.type !== "membership_already_confirmed") throw e; }
-    cleanUrl();
-    state.user = await fetchUser();
-    await rememberHousehold(p.teamId).catch(() => {}); // langsung tampilkan rumah yang mengundang
-    if (state.user && !state.user.hasPassword) {
-      return showPasswordForm({
-        title: "Selamat datang di rumah baru! 🏠", text: "Buat password agar Anda bisa masuk lagi nanti.", button: "Simpan & masuk",
-        onSubmit: async (pw) => { await setPassword(pw); toast("Password tersimpan ✓", "ok"); await enter(); },
-      });
-    }
-    await enter();
-  } catch (e) { cleanUrl(); state.user = null; showAuth(); toast(friendly(e), "err"); }
-}
-
-function handleRecovery(p) {
+function handleRecovery() {
   showPasswordForm({
     title: "Buat password baru", button: "Simpan password",
-    onSubmit: async (pw) => { await completeRecovery(p.userId, p.secret, pw); cleanUrl(); toast("Password diperbarui. Silakan masuk.", "ok"); state.user = null; showAuth(); },
+    onSubmit: async (pw) => { await completeRecovery(pw); cleanUrl(); toast("Password diperbarui ✓", "ok"); state.user = null; splash(); await enter(); },
   });
 }
 
 // ============================================================
 async function boot() {
   if (!configured) return showSetup();
-  const q = new URLSearchParams(location.search);
-  const p = Object.fromEntries(["teamId", "membershipId", "userId", "secret"].map((k) => [k, q.get(k)]));
-  if (p.teamId && p.membershipId && p.userId && p.secret) return handleInvite(p);
-  if (p.userId && p.secret) return handleRecovery(p);
+  const code = new URLSearchParams(location.search).get("invite");
+  if (code) { invite.set(code); cleanUrl(); }
+  if (authLink.recovery) return handleRecovery();
+  if (authLink.error) { cleanUrl(); toast("Tautan email tidak valid atau sudah kedaluwarsa.", "err"); }
   splash();
   enter();
 }
